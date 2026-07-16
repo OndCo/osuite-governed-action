@@ -1,0 +1,104 @@
+name: OSuite Governed Action
+description: Gate GitHub Actions with OSuite governed action records, approval checks, and replayable proof.
+author: Ond Holdings Inc.
+
+branding:
+  icon: shield
+  color: gray-dark
+
+inputs:
+  osuite-api-key:
+    description: OSuite API key. Store it as a GitHub Actions secret.
+    required: false
+  osuite-base-url:
+    description: OSuite Studio base URL.
+    required: false
+    default: https://studio.osuite.ai
+  agent-id:
+    description: OSuite agent/runtime identifier for this GitHub Actions runner.
+    required: false
+    default: github-actions-runtime
+  agent-name:
+    description: Human-readable OSuite agent/runtime name.
+    required: false
+    default: GitHub Actions
+  action-type:
+    description: Governed action type sent to OSuite, for example deploy, build, test, security, or release.
+    required: false
+    default: deploy
+  target:
+    description: System or environment the workflow intends to touch. Defaults to the repository and ref.
+    required: false
+  declared-goal:
+    description: Plain-language goal for the governed action.
+    required: false
+  risk-score:
+    description: Optional caller-provided raw risk score from 0 to 100. OSuite may override it with server-side scoring.
+    required: false
+  reversible:
+    description: Whether the proposed action is reversible.
+    required: false
+    default: "false"
+  systems-touched:
+    description: Optional comma-separated systems touched by the workflow.
+    required: false
+  metadata:
+    description: Optional JSON object included in the OSuite workflow context.
+    required: false
+  policy-profile-id:
+    description: Optional OSuite policy profile id to bind this workflow to.
+    required: false
+  policy-posture:
+    description: Optional JSON object with policy posture overrides.
+    required: false
+  decision-scoring-profile-id:
+    description: Optional OSuite decision scoring profile id.
+    required: false
+  mode:
+    description: enforce blocks or waits according to OSuite decisions; observe records decisions without failing the workflow.
+    required: false
+    default: enforce
+  wait-for-approval:
+    description: Poll OSuite when approval is required.
+    required: false
+    default: "true"
+  approval-timeout-seconds:
+    description: Maximum time to wait for OSuite approval.
+    required: false
+    default: "900"
+  approval-poll-seconds:
+    description: Poll interval while waiting for OSuite approval.
+    required: false
+    default: "10"
+  fail-on-block:
+    description: Fail the workflow when OSuite blocks the action.
+    required: false
+    default: "true"
+  fail-on-require-approval:
+    description: Fail the workflow if approval is required and not granted before the timeout.
+    required: false
+    default: "true"
+  dry-run:
+    description: Validate payload generation without calling OSuite.
+    required: false
+    default: "false"
+
+outputs:
+  decision:
+    description: OSuite decision, such as allow, warn, require_approval, simulate_first, or block.
+  status:
+    description: OSuite action status.
+  action-id:
+    description: OSuite governed action id.
+  risk-score:
+    description: Server-side OSuite risk score when available.
+  action-hash:
+    description: Deterministic hash over the GitHub workflow action envelope.
+  replay-url:
+    description: OSuite replay URL for the governed action.
+  proof-url:
+    description: OSuite proof bundle URL for the governed action.
+
+runs:
+  using: node20
+  main: dist/index.js

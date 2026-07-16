@@ -1,0 +1,48 @@
+name: Governed production deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Deployment environment
+        required: true
+        default: production
+
+jobs:
+  osuite-governance:
+    runs-on: ubuntu-latest
+    outputs:
+      decision: ${{ steps.govern.outputs.decision }}
+      action-id: ${{ steps.govern.outputs['action-id'] }}
+      replay-url: ${{ steps.govern.outputs['replay-url'] }}
+    steps:
+      - name: Check OSuite governed action boundary
+        id: govern
+        uses: OndCo/osuite-governed-action@v0.1.0
+        with:
+          osuite-api-key: ${{ secrets.OSUITE_API_KEY }}
+          osuite-base-url: https://studio.osuite.ai
+          agent-id: github-actions-prod
+          agent-name: GitHub Actions Production
+          action-type: deploy
+          target: production
+          declared-goal: Deploy the current GitHub commit to production.
+          reversible: "false"
+          wait-for-approval: "true"
+          approval-timeout-seconds: "900"
+          metadata: |
+            {
+              "environment": "production",
+              "change_window": "manual workflow dispatch"
+            }
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: osuite-governance
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy only after OSuite permits the action
+        run: |
+          echo "OSuite decision: ${{ needs.osuite-governance.outputs.decision }}"
+          echo "OSuite replay: ${{ needs.osuite-governance.outputs['replay-url'] }}"
+          echo "Run your deployment command here."

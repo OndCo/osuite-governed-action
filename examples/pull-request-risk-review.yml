@@ -1,0 +1,22 @@
+name: Governed pull request risk review
+
+on:
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  governed-review:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record PR as governed review action
+        uses: OndCo/osuite-governed-action@v0.1.0
+        with:
+          osuite-api-key: ${{ secrets.OSUITE_API_KEY }}
+          agent-id: github-actions-pr-review
+          action-type: review
+          target: ${{ github.repository }}#${{ github.event.pull_request.number }}
+          declared-goal: Review a pull request before merge and preserve a governed decision record.
+          reversible: "true"
+          mode: observe
+          wait-for-approval: "false"
