@@ -18,7 +18,7 @@ jobs:
     steps:
       - name: Check OSuite governed action boundary
         id: govern
-        uses: OndCo/osuite-governed-action@v0.1.0
+        uses: OndCo/osuite-governed-action@v0.1.1
         with:
           osuite-api-key: ${{ secrets.OSUITE_API_KEY }}
           osuite-base-url: https://studio.osuite.ai

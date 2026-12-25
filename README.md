@@ -10,7 +10,8 @@ Instead of treating CI/CD as a plain script log, the action creates an OSuite ac
 
 - Creates an OSuite governed action record from a GitHub workflow.
 - Routes the action through OSuite policy, risk scoring, and approval logic.
-- Waits for human approval when OSuite returns `require_approval`.
+- Waits when OSuite asks for one person or two people, and continues only after the last approval.
+- Fails the workflow when a reviewer denies the request, when it expires, or when the decision is one it does not know.
 - Fails the workflow when OSuite returns `block`, unless `mode: observe` is used.
 - Emits GitHub outputs for `decision`, `action-id`, `risk-score`, `action-hash`, `replay-url`, and `proof-url`.
 - Adds a GitHub job summary with the OSuite decision and replay link.
@@ -41,7 +42,7 @@ jobs:
     steps:
       - name: Check OSuite governed action boundary
         id: govern
-        uses: OndCo/osuite-governed-action@v0.1.0
+        uses: OndCo/osuite-governed-action@v0.1.1
         with:
           osuite-api-key: ${{ secrets.OSUITE_API_KEY }}
           agent-id: github-actions-prod
@@ -59,7 +60,11 @@ jobs:
       - run: echo "Deploy after OSuite permits the action."
 ```
 
-If OSuite requires approval, the action writes a replay link into the GitHub job summary and waits for the operator decision. If OSuite blocks the action, the workflow fails before the protected command runs.
+If OSuite requires approval, the action writes a replay link into the GitHub job summary and waits for the operator decision. If OSuite blocks the action or a reviewer denies it, the workflow fails before the protected command runs.
+
+## Upgrade from v0.1.0
+
+v0.1.0 treated a denied request as approved while it waited, and it did not wait when a rule asked for two people. Change the version in every workflow to `v0.1.1`. If you cannot upgrade yet, do not rely on `wait-for-approval`.
 
 ## Governance Model
 
@@ -98,14 +103,14 @@ The action also computes a deterministic `action-hash` from the GitHub context a
 | `approval-timeout-seconds` | No | `900` | Maximum wait time for approval. |
 | `approval-poll-seconds` | No | `10` | Poll interval while waiting. |
 | `fail-on-block` | No | `true` | Fail workflow on OSuite block. |
-| `fail-on-require-approval` | No | `true` | Fail workflow if approval is not granted before timeout. |
+| `fail-on-require-approval` | No | `true` | Fail workflow if approval is not granted before timeout. With `false`, read the review in a later step before you continue. |
 | `dry-run` | No | `false` | Build the payload without calling OSuite. |
 
 ## Outputs
 
 | Output | Description |
 | --- | --- |
-| `decision` | OSuite decision: `allow`, `warn`, `require_approval`, `simulate_first`, `block`, or `approved`. |
+| `decision` | OSuite decision: `allow`, `warn`, `require_approval`, `require_dual_approval`, `simulate_first`, `block`, or `approved`. |
 | `status` | OSuite action status. |
 | `action-id` | OSuite governed action id. |
 | `risk-score` | OSuite risk score when available. |
@@ -151,7 +156,7 @@ node dist/index.js
 ## Marketplace Release Checklist
 
 1. Confirm `action.yml` exists at the repository root.
-2. Tag a release, for example `v0.1.0`.
+2. Tag a release, for example `v0.1.1`.
 3. In GitHub Releases, create a release from the tag.
 4. Select **Publish this Action to the GitHub Marketplace**.
 5. Use the short description: `Gate workflows with OSuite approval and replayable proof.`

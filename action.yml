@@ -85,7 +85,7 @@ inputs:
 
 outputs:
   decision:
-    description: OSuite decision, such as allow, warn, require_approval, simulate_first, or block.
+    description: OSuite decision, such as allow, warn, require_approval, require_dual_approval, simulate_first, block, or approved.
   status:
     description: OSuite action status.
   action-id:

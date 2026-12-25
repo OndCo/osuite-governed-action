@@ -289,7 +289,7 @@ async function requestJson(baseUrl, apiKey, path, { method = 'GET', body } = {})
       'content-type': 'application/json',
       'x-api-key': apiKey,
       authorization: `Bearer ${apiKey}`,
-      'user-agent': 'osuite-governed-action/0.1.0',
+      'user-agent': 'osuite-governed-action/0.1.1',
     },
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -325,7 +325,7 @@ function extractDecision(result) {
     result?.contracts?.proof_bundle?.route_decision ||
     result?.contracts?.proof_bundle?.routeDecision ||
     (extractActionStatus(result) === 'pending_approval' ? 'require_approval' : '') ||
-    'allow'
+    'unknown'
   );
 }
 
@@ -347,17 +347,25 @@ function makeProofUrl(baseUrl, actionId) {
   return actionId ? `${baseUrl.replace(/\/$/, '')}/api/governance/proof?format=bundle&action_id=${encodeURIComponent(actionId)}` : '';
 }
 
+// Reads the review itself. A denial also records who decided and when, so the
+// reviewer's name or the time on the action never counts as a yes.
 async function waitForApproval({ baseUrl, apiKey, actionId, timeoutSeconds, pollSeconds }) {
   const deadline = Date.now() + timeoutSeconds * 1000;
   while (Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, pollSeconds * 1000));
-    const result = await requestJson(baseUrl, apiKey, `/api/actions/${encodeURIComponent(actionId)}`);
-    const action = result.action || result;
-    if (action.approved_by || action.approved_at || action.status === 'running' || action.status === 'completed') {
-      return { approved: true, result };
+    await new Promise((resolve) => setTimeout(resolve, Math.min(pollSeconds * 1000, Math.max(0, deadline - Date.now()))));
+    let review;
+    try {
+      review = await requestJson(baseUrl, apiKey, `/api/actions/${encodeURIComponent(actionId)}/approval-status`);
+    } catch (error) {
+      // A missed check is not an answer. A refused key will not get better.
+      if ([401, 403, 404].includes(error.status)) throw error;
+      warning(`OSuite could not be reached: ${error.message}. Checking again.`);
+      continue;
     }
-    if (['failed', 'cancelled', 'denied', 'blocked'].includes(action.status)) {
-      return { approved: false, result, reason: action.error_message || `Action moved to ${action.status}` };
+    const state = review.approval?.state;
+    if (state === 'approved' && review.business?.decision === 'allow') return { approved: true };
+    if (state !== 'pending') {
+      return { approved: false, reason: review.summary || `The review ended as ${state || 'unknown'}.` };
     }
   }
   return { approved: false, reason: `Timed out after ${timeoutSeconds}s waiting for OSuite approval.` };
@@ -444,9 +452,12 @@ async function run() {
 
   let emitted = emitOutputs({ baseUrl, result, actionHash });
   let approved = false;
+  let refusal = 'OSuite approval is required before this GitHub action can continue.';
   const shouldWait = getBooleanInput('wait-for-approval', true);
 
-  if (emitted.decision === 'require_approval' && emitted.actionId && shouldWait && mode === 'enforce') {
+  const needsReview = ['require_approval', 'require_dual_approval'].includes(emitted.decision);
+
+  if (needsReview && emitted.actionId && shouldWait && mode === 'enforce') {
     notice(`OSuite approval required for ${emitted.actionId}. Waiting for operator decision.`);
     const approval = await waitForApproval({
       baseUrl,
@@ -456,15 +467,10 @@ async function run() {
       pollSeconds: getNumberInput('approval-poll-seconds', 10, { min: 1, max: 300 }),
     });
     approved = approval.approved;
-    if (approval.result) {
-      emitted = emitOutputs({
-        baseUrl,
-        result: approval.result,
-        actionHash,
-        decisionOverride: approved ? 'approved' : emitted.decision,
-      });
+    if (approved) {
+      emitted = emitOutputs({ baseUrl, result, actionHash, decisionOverride: 'approved', statusOverride: 'running' });
     }
-    if (!approved && approval.reason) warning(approval.reason);
+    if (!approved) refusal = approval.reason;
   }
 
   if (mode === 'observe') {
@@ -476,11 +482,21 @@ async function run() {
     throw new Error(`OSuite blocked this GitHub action. Replay: ${emitted.replayUrl || 'unavailable'}`);
   }
 
-  if (emitted.decision === 'require_approval' && !approved && getBooleanInput('fail-on-require-approval', true)) {
-    throw new Error(`OSuite approval is required before this GitHub action can continue. Replay: ${emitted.replayUrl || 'unavailable'}`);
+  if (needsReview && !approved && getBooleanInput('fail-on-require-approval', true)) {
+    throw new Error(`${refusal} Replay: ${emitted.replayUrl || 'unavailable'}`);
   }
 
-  notice(`OSuite decision ${approved ? 'approved' : emitted.decision} permits workflow continuation.`);
+  if (needsReview && !approved) {
+    // The workflow asked to continue and to read the review in a later step.
+    notice(`OSuite is waiting for a review. This step does not permit anything: ${emitted.replayUrl || 'unavailable'}`);
+    return;
+  }
+  if (!approved && emitted.decision !== 'block' && !['allow', 'warn', 'allow_with_evidence'].includes(emitted.decision)) {
+    throw new Error(`OSuite did not permit this GitHub action (${emitted.decision}). Replay: ${emitted.replayUrl || 'unavailable'}`);
+  }
+
+  if (emitted.decision === 'block') warning('OSuite blocked this action. The workflow continues because fail-on-block is false.');
+  else notice(`OSuite decision ${approved ? 'approved' : emitted.decision} permits workflow continuation.`);
 }
 
 if (require.main === module) {

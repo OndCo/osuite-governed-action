@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Record PR as governed review action
-        uses: OndCo/osuite-governed-action@v0.1.0
+        uses: OndCo/osuite-governed-action@v0.1.1
         with:
           osuite-api-key: ${{ secrets.OSUITE_API_KEY }}
           agent-id: github-actions-pr-review
